@@ -21,6 +21,7 @@ from core.manifest import (
 )
 from core.tasks import TaskDef
 from evaluation.judge import judge_template_sha256
+from tools.base import ToolDef
 
 TASK_LINES = [
     '{"task_id": 1, "task": "say hi", "agent_id": "code_agent", "failure_modes": {"quantitative": ["correctness"]}}',
@@ -211,13 +212,14 @@ def test_the_web_search_is_recorded_unless_it_is_duckduckgo_alone(tmp_path, monk
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
     task_file = _task_file(tmp_path)
 
-    assert "web_search" not in build_run_signature(_conf(tmp_path, task_file), _tasks())  # as before: old runs resume
+    duckduckgo = _conf(tmp_path, task_file, tool_configs=[ToolDef(tool_name="web_search", kwargs={"fallback": True})])
+    assert "web_search" not in build_run_signature(duckduckgo, _tasks())  # as before: old runs resume
 
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-secret-key")
     conf = _conf(tmp_path, task_file)
     manifest = _make_manifest(tmp_path, conf, _tasks())
-    assert build_run_signature(conf, _tasks())["web_search"] == {"engine": "tavily", "backup": "duckduckgo"}
-    assert manifest["web_search"] == {"engine": "tavily", "backup": "duckduckgo"}
+    assert build_run_signature(conf, _tasks())["web_search"] == {"engine": "tavily", "backup": None}
+    assert manifest["web_search"] == {"engine": "tavily", "backup": None}
     assert "tvly-secret-key" not in canonical_json(manifest)
 
     closed = _conf(tmp_path, task_file, closed_book=True)

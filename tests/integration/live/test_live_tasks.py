@@ -10,6 +10,7 @@ from core.tasks import TaskDef, run_task
 
 @pytest.mark.live
 @pytest.mark.skipif(not os.environ.get("OPENROUTER_API_KEY"), reason="an api key is required to hit the real api")
+@pytest.mark.skipif(not os.environ.get("TAVILY_API_KEY"), reason="the agent's web_search needs a Tavily key")
 def test_run_task_with_real_openrouter_ai_agent(tmp_path):
     task_file = tmp_path / "tasks.jsonl"
     task_file.write_text("""{

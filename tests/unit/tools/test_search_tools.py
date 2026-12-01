@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 import requests
 
+from core.events import EventWatcher, failed_tool_calls
 from tools.base import ToolDef
-from tools.definitions import resolved_web_search, tool_registry
+from tools.definitions import require_tavily_key, resolved_web_search, tool_registry
 from tools.searchtools import (
     ArxivSearchTool,
     FallbackSearchTool,
@@ -365,14 +366,16 @@ def test_web_search_needs_at_least_one_attempt():
 def test_web_search_options_reach_the_tool(monkeypatch):
     monkeypatch.delenv("SERPAPI_KEY", raising=False)
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
-    wrapped = tool_registry.get("web_search")(watcher=None, attempts=5, retry_wait_s=0.5, min_interval_s=1.0)
+    wrapped = tool_registry.get("web_search")(
+        watcher=None, fallback=True, attempts=5, retry_wait_s=0.5, min_interval_s=1.0
+    )
     assert isinstance(wrapped._wrapped, RetryingDuckDuckGoSearchTool)
     assert (wrapped._wrapped.attempts, wrapped._wrapped.retry_waits_s, wrapped._wrapped.min_interval_s) == (
         5,
         [0.5],
         1.0,
     )
-    default = tool_registry.get("web_search")(watcher=None)._wrapped
+    default = tool_registry.get("web_search")(watcher=None, fallback=True)._wrapped
     assert (default.attempts, default.retry_waits_s, default.min_interval_s, default.max_results) == (
         4,
         [5.0, 15.0, 30.0],
@@ -564,11 +567,11 @@ def test_tavily_search_needs_a_key_and_an_attempt():
         TavilySearchTool("tvly-test-key", attempts=0)
 
 
-def test_web_search_uses_tavily_with_duckduckgo_as_its_backup_by_default(monkeypatch):
+def test_web_search_uses_tavily_with_duckduckgo_as_its_backup_when_asked(monkeypatch):
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")
     monkeypatch.setenv("SERPAPI_KEY", "serp-test-key")  # Tavily is chosen even when a SerpAPI key is set
     tool = tool_registry.get("web_search")(
-        watcher=None, max_results=5, attempts=2, retry_wait_s=[1.0], blocked_urls=["example.org"]
+        watcher=None, fallback=True, max_results=5, attempts=2, retry_wait_s=[1.0], blocked_urls=["example.org"]
     )._wrapped
     assert isinstance(tool, FallbackSearchTool)
     tavily, backup = tool.primary, tool.backup
@@ -580,17 +583,18 @@ def test_web_search_uses_tavily_with_duckduckgo_as_its_backup_by_default(monkeyp
         ["example.org"],
     )
     assert (backup.max_results, backup.attempts, backup.blocked_urls) == (5, 2, ["example.org"])
-    assert tool_registry.get("web_search")(watcher=None)._wrapped.primary.blocked_urls == ["sciflawbench"]
-    assert isinstance(tool_registry.get("web_search")(watcher=None, fallback=False)._wrapped, TavilySearchTool)
+    default_backup = tool_registry.get("web_search")(watcher=None, fallback=True)._wrapped
+    assert default_backup.primary.blocked_urls == ["sciflawbench"]
+    assert isinstance(tool_registry.get("web_search")(watcher=None)._wrapped, TavilySearchTool)  # Tavily alone
 
 
-def test_web_search_without_a_tavily_key_uses_duckduckgo(monkeypatch):
+def test_web_search_without_a_tavily_key_fails_unless_duckduckgo_is_asked_for(monkeypatch):
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
     monkeypatch.delenv("SERPAPI_KEY", raising=False)
-    tool = tool_registry.get("web_search")(watcher=None)._wrapped
-    assert isinstance(tool, RetryingDuckDuckGoSearchTool) and tool.blocked_urls == ["sciflawbench"]
     with pytest.raises(ValueError, match="TAVILY_API_KEY"):
-        tool_registry.get("web_search")(watcher=None, fallback=False)
+        tool_registry.get("web_search")(watcher=None)
+    tool = tool_registry.get("web_search")(watcher=None, fallback=True)._wrapped
+    assert isinstance(tool, RetryingDuckDuckGoSearchTool) and tool.blocked_urls == ["sciflawbench"]
 
 
 def test_web_search_can_use_duckduckgo_alone(monkeypatch):
@@ -669,10 +673,10 @@ def test_duckduckgo_search_drops_results_from_the_benchmark_itself(monkeypatch):
 @pytest.mark.parametrize(
     ("options", "tavily_key", "expected"),
     [
-        ({}, True, {"engine": "tavily", "backup": "duckduckgo"}),
-        ({}, False, {"engine": "duckduckgo", "backup": None}),
-        ({"fallback": False}, True, {"engine": "tavily", "backup": None}),
-        ({"fallback": False}, False, {"engine": "tavily", "backup": None}),
+        ({}, True, {"engine": "tavily", "backup": None}),
+        ({}, False, {"engine": "tavily", "backup": None}),
+        ({"fallback": True}, True, {"engine": "tavily", "backup": "duckduckgo"}),
+        ({"fallback": True}, False, {"engine": "duckduckgo", "backup": None}),
         ({"engine": "duckduckgo"}, True, {"engine": "duckduckgo", "backup": None}),
     ],
 )
@@ -684,6 +688,41 @@ def test_the_search_a_run_uses_is_resolved_from_the_config_and_the_keys(monkeypa
         monkeypatch.delenv("TAVILY_API_KEY", raising=False)
     assert resolved_web_search([ToolDef(tool_name="web_search", kwargs=options)]) == expected
     assert resolved_web_search([], closed_book=True) is None
+
+
+@pytest.mark.parametrize(
+    ("options", "tavily_key", "starts"),
+    [
+        ({}, False, False),
+        ({}, True, True),
+        ({"fallback": True}, False, True),
+        ({"engine": "duckduckgo"}, False, True),
+    ],
+)
+def test_a_run_needs_the_tavily_key_unless_it_asks_for_duckduckgo(monkeypatch, options, tavily_key, starts):
+    if tavily_key:
+        monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")
+    else:
+        monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    if starts:
+        require_tavily_key([ToolDef(tool_name="web_search", kwargs=options)])
+    else:
+        with pytest.raises(ValueError, match="TAVILY_API_KEY"):
+            require_tavily_key([ToolDef(tool_name="web_search", kwargs=options)])
+
+
+def test_a_failed_tavily_search_is_an_error_the_run_survives_and_lists(monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")
+    monkeypatch.setattr("tools.searchtools.time.sleep", lambda s: None)
+    replies = [_FakeTavilyReply(status_code=432, detail="credits used up"), _FakeTavilyReply([GW190521])]
+    monkeypatch.setattr("tools.searchtools.requests.post", lambda url, json, headers, timeout: replies.pop(0))
+    events = []
+    search = tool_registry.get("web_search")(watcher=EventWatcher(task_id=1, sink=events.append))
+
+    with pytest.raises(TavilySearchError, match="432"):  # the agent sees the error, no DuckDuckGo results
+        search.forward(query="GW190521 masses")
+    assert "GW190521" in search.forward(query="GW190521 masses")  # the next search still runs
+    assert failed_tool_calls(events) == {"web_search": 1}  # and the run is listed under tool_failures
 
 
 @pytest.mark.live

@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from agents.definitions import agent_registry
 from core.config import ModelConfig, RunConfig
 from core.manifest import (
     OVERRIDE_ENV_VAR,
@@ -27,6 +28,7 @@ from evaluation.scoring import (
     format_scoreboard,
     scoreboard_to_dict,
 )
+from tools.definitions import require_tavily_key
 
 mp.set_start_method(
     "spawn", force=True
@@ -188,11 +190,31 @@ class RuntimeManager:
                 res.add((task_id, repetition))
         return res
 
+    def _uses_web_search(self) -> bool:
+        """
+        Whether any task still to run gives its agent the `web_search` tool. Closed-book runs and tasks get no tools,
+        and an agent this process doesn't know is left to fail in its own task process, as before.
+        """
+        if self.full_conf.closed_book:
+            return False
+        for task in self._pending:
+            if task.closed_book:
+                continue
+            try:
+                agent_tools = agent_registry.create(task.agent_id).tools
+            except KeyError:
+                continue
+            if any(getattr(tool, "tool_name", tool) == "web_search" for tool in [*agent_tools, *task.extra_tools]):
+                return True
+        return False
+
     def run(self) -> None:
         """
         This function starts the main loop that launches subprocesses to run tasks. it will try to launch subprocesses
         until it's less than the current maximum concurrent and while there are still tasks to be run (in pending).
         """
+        if self._uses_web_search():
+            require_tavily_key(self.full_conf.tool_configs)  # stop before any task runs, not fail every search
 
         while self._pending or self._active:
             while self._pending and len(self._active) < self.max_concurrent:

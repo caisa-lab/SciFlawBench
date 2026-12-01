@@ -14,6 +14,7 @@ def _model():
 
 def _build(monkeypatch, store):
     monkeypatch.setenv("FAKE_KEY", "x")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")  # agents with web_search need it; nothing is searched
     return build_agent(
         "code_agent",
         _model(),
@@ -55,6 +56,7 @@ def test_offloader_is_attached_only_when_artifacts_are_retrievable(tmp_path, mon
     store = ArtifactStore(tmp_path / "artifacts")
     offloader = MemoryOffloader(store)
     monkeypatch.setenv("FAKE_KEY", "x")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")  # agents with web_search need it; nothing is searched
     args = ("code_agent", _model(), EventWatcher(task_id=1, sink=lambda event: None), {}, [])
 
     with_store = build_agent(*args, artifact_store=store, memory_offloader=offloader)
