@@ -595,6 +595,7 @@ def test_resume_override_allows_a_modified_task_set(tmp_path, monkeypatch):
 def test_read_file_is_opt_in_for_agents(tmp_path, monkeypatch):
     setup_basics(tmp_path, monkeypatch)
     monkeypatch.setenv("ENABLE_TEST_FAKES", "1")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")  # agents with web_search need it; nothing is searched
 
     model = ModelConfig(provider="fake_model", model_id="fake", api_key_env="FAKE_KEY", extra_kwargs=FAKE_MODEL_KWARGS)
 

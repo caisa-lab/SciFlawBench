@@ -46,6 +46,15 @@ def make_read_file_tool(watcher, max_rows: int = DEFAULT_MAX_ROWS, max_chars: in
 
 #: The search engine of `web_search` when a config names none.
 DEFAULT_SEARCH_ENGINE = "tavily"
+#: Whether `web_search` falls back to DuckDuckGo when a config doesn't say. Off: a Tavily search that fails is an error.
+DEFAULT_SEARCH_FALLBACK = False
+
+#: Why a run whose `web_search` searches with Tavily alone can't start without the key.
+MISSING_TAVILY_KEY = (
+    "web_search searches with Tavily, which needs the TAVILY_API_KEY environment variable (or a .env file at the root "
+    "of the checkout). To search with DuckDuckGo instead, give the web_search tool the option "
+    '"fallback": true (DuckDuckGo as Tavily\'s backup) or "engine": "duckduckgo".'
+)
 
 
 @tool_registry.register("web_search")
@@ -58,14 +67,16 @@ def make_web_search_tool(
     retry_wait_s: float | list[float] = (5.0, 15.0, 30.0),
     min_interval_s: float = 2.0,
     blocked_urls: list[str] | tuple[str, ...] = TavilySearchTool.BLOCKED_URLS,
-    fallback: bool = True,
+    fallback: bool = DEFAULT_SEARCH_FALLBACK,
 ) -> WrappedTool:
     # Tavily (issue #66) is the default: it uses an API key instead of scraping search engines, which block the
-    # DuckDuckGo search often, more so when several agents search at once (issues #59, #60). With `fallback` on,
-    # DuckDuckGo is the backup: it answers a query whose Tavily search fails, the rest of the run once Tavily refuses
-    # the key or its credits are used up, and every query when TAVILY_API_KEY is not set. Both searches try a failed
-    # search again (`attempts`, `retry_wait_s`) and drop results whose URL contains one of `blocked_urls`; DuckDuckGo
-    # searches of all agents keep one pace (`min_interval_s`).
+    # DuckDuckGo search often, more so when several agents search at once (issues #59, #60). By default Tavily searches
+    # alone: a search that still fails is an error the agent sees, and the run is listed under `tool_failures`; a run
+    # can't start without TAVILY_API_KEY (`require_tavily_key`). With `fallback` on, DuckDuckGo is the backup: it
+    # answers a query whose Tavily search fails, the rest of the run once Tavily refuses the key or its credits are
+    # used up, and every query when TAVILY_API_KEY is not set. Both searches try a failed search again (`attempts`,
+    # `retry_wait_s`) and drop results whose URL contains one of `blocked_urls`; DuckDuckGo searches of all agents keep
+    # one pace (`min_interval_s`).
     def duckduckgo() -> RetryingDuckDuckGoSearchTool:
         return RetryingDuckDuckGoSearchTool(
             max_results,
@@ -85,9 +96,7 @@ def make_web_search_tool(
             search = FallbackSearchTool(tavily, duckduckgo()) if fallback else tavily
             return WrappedTool(wrapped_tool=search, watcher=watcher)
         if not fallback:
-            raise ValueError(
-                "web_search with engine 'tavily' and no fallback needs the TAVILY_API_KEY environment variable"
-            )
+            raise ValueError(MISSING_TAVILY_KEY)
         logger.warning("TAVILY_API_KEY is not set, so web_search uses DuckDuckGo")
         return WrappedTool(wrapped_tool=duckduckgo(), watcher=watcher)
 
@@ -110,7 +119,7 @@ def resolved_web_search(tool_configs: Iterable[Any], closed_book: bool = False) 
         return None
     options = next((tool.kwargs for tool in tool_configs if tool.tool_name == "web_search"), {})
     engine = options.get("engine", DEFAULT_SEARCH_ENGINE)
-    fallback = options.get("fallback", True)
+    fallback = options.get("fallback", DEFAULT_SEARCH_FALLBACK)
     if engine == "tavily":
         if os.environ.get("TAVILY_API_KEY"):
             return {"engine": "tavily", "backup": "duckduckgo" if fallback else None}
@@ -118,6 +127,22 @@ def resolved_web_search(tool_configs: Iterable[Any], closed_book: bool = False) 
     if engine != "duckduckgo" and os.environ.get("SERPAPI_KEY") is not None:
         return {"engine": f"serpapi:{engine}", "backup": None}
     return {"engine": "duckduckgo", "backup": None}
+
+
+def require_tavily_key(tool_configs: Iterable[Any]) -> None:
+    """
+    Stop a run before its first task when its `web_search` searches with Tavily alone (the default) and TAVILY_API_KEY
+    is not set, since every search would fail. Called only for a run whose agents get `web_search`.
+
+    Raises:
+        ValueError: when the key is missing and the config chooses DuckDuckGo neither as the engine nor as the backup
+    """
+    options = next((tool.kwargs for tool in tool_configs if tool.tool_name == "web_search"), {})
+    tavily_alone = options.get("engine", DEFAULT_SEARCH_ENGINE) == "tavily" and not options.get(
+        "fallback", DEFAULT_SEARCH_FALLBACK
+    )
+    if tavily_alone and not os.environ.get("TAVILY_API_KEY"):
+        raise ValueError(MISSING_TAVILY_KEY)
 
 
 @tool_registry.register("wikipedia_search")

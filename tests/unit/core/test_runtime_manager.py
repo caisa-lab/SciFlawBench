@@ -3,6 +3,8 @@ import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 from core.config import ModelConfig, RunConfig
 from core.manager import RuntimeManager
 from evaluation.scoring import scoreboard_to_dict
@@ -168,3 +170,30 @@ def test_reap_exited_leaves_a_running_process_alone(tmp_path, monkeypatch):
     manager._reap_exited(grace_s=0)
 
     assert len(manager._active) == 1
+
+
+def test_a_run_without_the_tavily_key_stops_before_any_task(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_KEY", "x")
+    manager = RuntimeManager(make_run_config(tmp_path, f"{EXAMPLE_TASK1_STRING}\n"))
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)  # after the config, which loads a local .env
+    manager._spawn_task = MagicMock()
+
+    with pytest.raises(ValueError, match="TAVILY_API_KEY"):
+        manager.run()
+    manager._spawn_task.assert_not_called()
+
+
+def _manager_in(path: Path, tasks: str, **overrides) -> RuntimeManager:
+    path.mkdir()
+    return RuntimeManager(make_run_config(path, tasks).model_copy(update=overrides))
+
+
+def test_only_a_run_whose_agents_search_needs_the_tavily_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_KEY", "x")
+    closed_task = json.dumps({**json.loads(EXAMPLE_TASK1_STRING), "closed_book": True})
+    unknown_agent = json.dumps({**json.loads(EXAMPLE_TASK1_STRING), "agent_id": "no_such_agent"})
+
+    assert _manager_in(tmp_path / "search", f"{EXAMPLE_TASK1_STRING}\n")._uses_web_search()
+    assert not _manager_in(tmp_path / "closed_run", f"{EXAMPLE_TASK1_STRING}\n", closed_book=True)._uses_web_search()
+    assert not _manager_in(tmp_path / "closed_task", f"{closed_task}\n")._uses_web_search()
+    assert not _manager_in(tmp_path / "unknown", f"{unknown_agent}\n")._uses_web_search()

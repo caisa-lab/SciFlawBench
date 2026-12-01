@@ -8,6 +8,7 @@ from core.events import EventWatcher
 
 def _build(monkeypatch, agent_id="code_agent", extra_tools=()):
     monkeypatch.setenv("FAKE_KEY", "x")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")  # agents with web_search need it; nothing is searched
     model = ModelConfig(
         provider="fake_model", model_id="fake", api_key_env="FAKE_KEY", extra_kwargs={"responses": ["ok"]}
     )
