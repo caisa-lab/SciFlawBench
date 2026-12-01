@@ -209,8 +209,9 @@ Every run argument lives in a single JSON file. A minimal configuration only nee
 1. Copy and edit the example config ([`examples/config.json`](examples/config.json)) with your
    model access settings and task file.
 
-2. Export the API key environment variable named by `api_key_env` (or put it in a `.env` file,
-   which is loaded automatically).
+2. Export the API key environment variable named by `api_key_env`, and `TAVILY_API_KEY` for the
+   agents' web search (or put them in a `.env` file, which is loaded automatically). Without the
+   Tavily key, a run whose agents search stops before its first task (see [`docs/tools.md`](docs/tools.md)).
 
 3. Run the harness with your config path:
 
