@@ -164,6 +164,17 @@ utils/
 
 [`utils/import_form.py`](utils/import_form.py) does the same for submissions to the Google Form, adding one commit per task to a local branch for a maintainer to review. See [`docs/form-import.md`](docs/form-import.md).
 
+### Results
+
+Results of experiments run with the harness, one folder per experiment, as CSV files with a README for each:
+
+```
+results/
+└── reasoning-ablation/   # 6 models at min and max reasoning, with live search and closed book
+```
+
+See [`results/README.md`](results/README.md).
+
 ## Requirements
 
 - **Python >= 3.12**
@@ -321,6 +332,7 @@ Items are submitted through one Google Form, linked in [`docs/task-authoring.md`
 | [`docs/task-authoring.md`](docs/task-authoring.md) | how to author and submit an item |
 | [`docs/failure-modes.md`](docs/failure-modes.md) | every failure mode, and the check that implements it |
 | [`docs/tools.md`](docs/tools.md) | canonical tool names, tool-surface rules and code-executor limits |
+| [`results/README.md`](results/README.md) | results of experiments run with the harness, as CSV files |
 | [`SECURITY.md`](SECURITY.md) | what the harness does and does not protect against |
 | [Google Colab](https://colab.research.google.com/drive/1ctDfb7he22O-ipqqhIxSmfM40fEOTWXI?usp=sharing) | run the harness end to end without installing anything |
 
