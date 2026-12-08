@@ -10,6 +10,7 @@
 | [`form-import.md`](form-import.md) | maintainers | Setting up the Google Form and importing its submissions as tasks, with authors' details kept off GitHub |
 | [`failure-modes.md`](failure-modes.md) | annotators, reviewers | Every failure mode: what it measures, good design, worked example, and the check that implements it. Also how tasks declare their modes and how per-mode scores are aggregated |
 | [`tools.md`](tools.md) | annotators, harness developers | Canonical tool names, how a task's tool surface is built, code-executor limits, requested-but-missing tools |
+| [`../results/README.md`](../results/README.md) | researchers | Results of experiments run with the harness, as CSV files, with a README for each that explains every column |
 | [`../examples/README.md`](../examples/README.md) | harness users | Every run-configuration key, the runner flags, and the judge settings |
 | [`../data/README.md`](../data/README.md) | task authors | Task-file layout, task ids and the asset convention |
 | [`../data/example/README.md`](../data/example/README.md) | task authors | Task-file fields and the verifier reference |
